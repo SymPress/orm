@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1 — 2026-11-28
+
+- Update the locked Symfony components to 8.1.12 for the November 25 security advisories.
+
 ## 1.0.0 — 2026-11-24
 
 - First stable release. Everything in `src/` that is not marked `@internal` is public API, and 1.x follows Semantic Versioning: no breaking change before 2.0, deprecations first in a minor release. `docs/backward-compatibility.md` defines what counts as breaking, including that a security fix may reject input that was accepted before and ships in a patch release, and that a changed schema hash that plans no SQL is not breaking. `UPGRADE.md` lists every change from 0.3.8 to 1.0.0 that can require action.
