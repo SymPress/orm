@@ -751,7 +751,7 @@ final class EntityManager implements EntityManagerInterface
 
         foreach ($metadata->discriminatorMap as $value => $className) {
             if (is_a($className, $metadata->className, true)) {
-                $placeholders[] = DqlCompiler::bindParameter($value, $this, $parameters);
+                $placeholders[] = DqlCompiler::bindParameter($value, $this, $parameters, true);
             }
         }
 
