@@ -657,7 +657,12 @@ final class EntityManager implements EntityManagerInterface
 
             return $result;
         } catch (\Throwable $throwable) {
-            $this->connection()->rollBack();
+            try {
+                $this->connection()->rollBack();
+            } finally {
+                // Entities flushed in the callback count as stored although their rows are gone.
+                $this->close();
+            }
 
             throw $throwable;
         }

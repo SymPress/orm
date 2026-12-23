@@ -339,6 +339,27 @@ final class EntityManagerTest extends TestCase
         self::assertSame([], $database->deleted);
     }
 
+    public function testRolledBackTransactionClosesTheManager(): void
+    {
+        $log = new MutableEmailLog('log-1', new \DateTimeImmutable('2026-06-13 10:00:00'), 'queued');
+
+        try {
+            $this->entityManager->transactional(static function (EntityManager $entities) use ($log): void {
+                $entities->persist($log);
+                $entities->flush();
+
+                throw new \DomainException('Rejected after the flush.');
+            });
+            self::fail('The callback failure must be rethrown.');
+        } catch (\DomainException) {
+            self::assertSame(['START TRANSACTION', 'ROLLBACK'], $this->database->queries);
+        }
+
+        // Otherwise a later flush would treat the rolled back row as stored and skip it.
+        self::assertFalse($this->entityManager->contains($log));
+        self::assertFalse($this->entityManager->isOpen());
+    }
+
     public function testPessimisticLockUsesBackedEnum(): void
     {
         $log = new MutableEmailLog('log-1', new \DateTimeImmutable('2026-06-13 10:00:00'), 'queued');
