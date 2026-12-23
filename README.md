@@ -494,8 +494,10 @@ The callback is wrapped in:
 - `flush()`
 - `COMMIT`
 
-If the callback or flush fails, `ROLLBACK` is executed and the original
-exception is rethrown.
+If the callback or flush fails, `ROLLBACK` is executed, the entity manager is
+closed and the original exception is rethrown. A closed manager rejects further
+work, because its entities no longer match the database. Validate before the
+transaction, or create a new `EntityManager` to continue.
 
 ## Schema SQL
 
