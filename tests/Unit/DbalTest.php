@@ -52,6 +52,26 @@ final class DbalTest extends TestCase
         ], $database->formats);
     }
 
+    public function testFailedReadsThrowInsteadOfReturningNoRows(): void
+    {
+        $database = new \wpdb();
+        $connection = new WpdbConnection($database);
+        $database->last_error = 'Lost connection';
+        $reads = [
+            static fn (): mixed => $connection->fetchOne('SELECT 1'),
+            static fn (): mixed => $connection->fetchAllAssociative('SELECT 1'),
+        ];
+
+        foreach ($reads as $read) {
+            try {
+                $read();
+                self::fail('A failed read must not look like an empty result.');
+            } catch (\RuntimeException $exception) {
+                self::assertSame('Database query failed: Lost connection', $exception->getMessage());
+            }
+        }
+    }
+
     public function testWpdbConnectionKeepsWpdbAsRuntime(): void
     {
         $database = new \wpdb();
