@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.6 — 2026-12-23
+
+- Close the entity manager when `transactional()` rolls back, as a failed `flush()` already does. Entities flushed inside the callback counted as stored, so later changes to them were lost without an error. Code that catches the exception and goes on needs a new `EntityManager`.
+
 ## 1.0.5 — 2026-12-23
 
 - Throw a `RuntimeException` when a database read fails. `wpdb` reported a failed read as an empty result, so a collection loaded as empty could be written back and lose its relations.
