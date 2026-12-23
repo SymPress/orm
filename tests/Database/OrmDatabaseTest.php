@@ -56,9 +56,28 @@ final class OrmDatabaseTest extends TestCase
 
     private function cleanup(): void
     {
-        foreach (['sympress_articles', 'sympress_authors', 'sympress_mailer_logs', 'sympress_numeric_roles', 'orm_review_state', 'orm_review_state_history', 'orm_string_defaults', 'sympress_vehicles', 'sympress_garages', 'sympress_garage_rentals', 'sympress_playlists', 'sympress_tracks'] as $name) {
+        foreach (['sympress_articles', 'sympress_authors', 'sympress_mailer_logs', 'sympress_numeric_roles', 'orm_review_state', 'orm_review_state_history', 'orm_string_defaults', 'sympress_vehicles', 'sympress_garages', 'sympress_garage_rentals', 'sympress_playlists', 'sympress_tracks', 'orm_core_names'] as $name) {
             $this->database->query($this->database->prepare('DROP TABLE IF EXISTS %i', $this->database->prefix . $name));
         }
+    }
+
+    public function testValuesInColumnsNamedLikeCoreColumnsAreNotCastToNumbers(): void
+    {
+        $this->database->query('CREATE TABLE wp_orm_core_names (object_id VARCHAR(36) NOT NULL, user_id BIGINT NOT NULL, deleted TINYINT NOT NULL, parent VARCHAR(36) NULL)');
+        $connection = new WpdbConnection($this->database);
+        $rows = static fn (): array => $connection->fetchAllAssociative('SELECT * FROM wp_orm_core_names ORDER BY object_id');
+
+        foreach (['3f2a-1', 'a1b2-2', 'c3d4-3'] as $id) {
+            self::assertSame(1, $connection->insert('wp_orm_core_names', ['object_id' => $id, 'user_id' => 9007199254740993, 'deleted' => false, 'parent' => null]));
+        }
+
+        self::assertSame(['3f2a-1', 'a1b2-2', 'c3d4-3'], array_column($rows(), 'object_id'));
+        self::assertSame(1, $connection->update('wp_orm_core_names', ['parent' => 'a1b2-2', 'deleted' => true], ['object_id' => 'c3d4-3', 'parent' => null]));
+        self::assertSame(1, $connection->delete('wp_orm_core_names', ['object_id' => 'a1b2-2']));
+        self::assertSame([
+            ['object_id' => '3f2a-1', 'user_id' => '9007199254740993', 'deleted' => '0', 'parent' => null],
+            ['object_id' => 'c3d4-3', 'user_id' => '9007199254740993', 'deleted' => '1', 'parent' => 'a1b2-2'],
+        ], $rows());
     }
 
     public function testDecodedStringDefaultsPermitAdditiveMigrationsAndDetectActualChanges(): void

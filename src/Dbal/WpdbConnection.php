@@ -85,17 +85,17 @@ final class WpdbConnection implements ConnectionInterface
 
     public function insert(string $table, array $data): bool|int
     {
-        return $this->database()->insert($table, $data);
+        return $this->database()->insert($table, $data, $this->formats($data));
     }
 
     public function update(string $table, array $data, array $criteria): bool|int
     {
-        return $this->database()->update($table, $data, $criteria);
+        return $this->database()->update($table, $data, $criteria, $this->formats($data), $this->formats($criteria));
     }
 
     public function delete(string $table, array $criteria): bool|int
     {
-        return $this->database()->delete($table, $criteria);
+        return $this->database()->delete($table, $criteria, $this->formats($criteria));
     }
 
     public function executeStatement(string $sql, mixed ...$parameters): bool|int
@@ -162,6 +162,18 @@ final class WpdbConnection implements ConnectionInterface
     public function isTransactionActive(): bool
     {
         return $this->transactionNesting > 0;
+    }
+
+    /**
+     * Without formats wpdb casts columns named like core columns (user_id, object_id, parent, deleted, ...) to
+     * integers, whatever their type. A quoted number is exact in numeric columns; only false needs %d to become 0.
+     *
+     * @param array<string, mixed> $values
+     * @return list<string>
+     */
+    private function formats(array $values): array
+    {
+        return array_map(static fn (mixed $value): string => is_bool($value) ? '%d' : '%s', array_values($values));
     }
 
     private function database(): \wpdb

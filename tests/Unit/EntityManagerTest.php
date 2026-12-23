@@ -281,7 +281,7 @@ final class EntityManagerTest extends TestCase
             private int $insertCalls = 0;
 
             /** @param array<string, mixed> $data */
-            public function insert(string $table, array $data): bool|int
+            public function insert(string $table, array $data, ?array $format = null): bool|int
             {
                 $this->insertCalls++;
 
@@ -397,7 +397,7 @@ final class EntityManagerTest extends TestCase
             private int $insertCalls = 0;
 
             /** @param array<string, mixed> $data */
-            public function insert(string $table, array $data): bool|int
+            public function insert(string $table, array $data, ?array $format = null): bool|int
             {
                 return $this->failSecondInsert && ++$this->insertCalls === 2 ? false : parent::insert($table, $data);
             }

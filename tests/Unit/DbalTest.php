@@ -36,6 +36,22 @@ final class DbalTest extends TestCase
         $connection->executeStatement('SELECT %s', NAN);
     }
 
+    public function testWritesPassAFormatForEveryValue(): void
+    {
+        $database = new \wpdb();
+        $connection = new WpdbConnection($database);
+
+        $connection->insert('t', ['object_id' => '3f2a', 'deleted' => false, 'user_id' => 7, 'parent' => null]);
+        $connection->update('t', ['deleted' => true], ['object_id' => '3f2a']);
+        $connection->delete('t', ['object_id' => '3f2a', 'deleted' => false]);
+
+        self::assertSame([
+            [['%s', '%d', '%s', '%s']],
+            [['%d'], ['%s']],
+            [['%s', '%d']],
+        ], $database->formats);
+    }
+
     public function testWpdbConnectionKeepsWpdbAsRuntime(): void
     {
         $database = new \wpdb();

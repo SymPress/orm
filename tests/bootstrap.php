@@ -54,6 +54,9 @@ if (!class_exists('wpdb')) {
         /** @var list<array{table: string, where: array<string, mixed>}> */
         public array $deleted = [];
 
+        /** @var list<list<list<string>|null>> */
+        public array $formats = [];
+
         /** @var list<string> */
         public array $queries = [];
 
@@ -89,8 +92,9 @@ if (!class_exists('wpdb')) {
             return $this->resultRows;
         }
 
-        public function insert(string $table, array $data): bool|int
+        public function insert(string $table, array $data, ?array $format = null): bool|int
         {
+            $this->formats[] = [$format];
             $this->inserted[] = [
                 'table' => $table,
                 'data' => $data,
@@ -100,8 +104,9 @@ if (!class_exists('wpdb')) {
             return 1;
         }
 
-        public function update(string $table, array $data, array $where): bool|int
+        public function update(string $table, array $data, array $where, ?array $format = null, ?array $whereFormat = null): bool|int
         {
+            $this->formats[] = [$format, $whereFormat];
             $this->updated[] = [
                 'table' => $table,
                 'data' => $data,
@@ -111,8 +116,9 @@ if (!class_exists('wpdb')) {
             return $this->updateResult;
         }
 
-        public function delete(string $table, array $where): bool|int
+        public function delete(string $table, array $where, ?array $whereFormat = null): bool|int
         {
+            $this->formats[] = [$whereFormat];
             $this->deleted[] = [
                 'table' => $table,
                 'where' => $where,

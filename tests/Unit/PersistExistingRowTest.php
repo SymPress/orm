@@ -56,7 +56,7 @@ final class PersistExistingRowTest extends TestCase
                 return [];
             }
 
-            public function update(string $table, array $data, array $where): bool|int
+            public function update(string $table, array $data, array $where, ?array $format = null, ?array $whereFormat = null): bool|int
             {
                 parent::update($table, $data, $where);
                 $stored = $this->rows[$table][0]['version'] ?? null;
