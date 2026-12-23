@@ -123,14 +123,14 @@ final class EntityManager implements EntityManagerInterface
 
         $metadata = $this->getClassMetadata($entityClass);
         $identifierData = $this->normalizeIdentifierData($metadata, $id);
-        $managed = $this->unitOfWork->tryGetById($metadata, $identifierData);
+        $managed = $this->getUnitOfWork()->tryGetById($metadata, $identifierData);
 
         if ($managed !== null) {
             // A managed row of another class of the hierarchy is no row of this class.
             return $managed instanceof $entityClass ? $managed : null;
         }
 
-        $hydrating = $this->unitOfWork->hydratingMetadata($entityClass, $identifierData);
+        $hydrating = $this->getUnitOfWork()->hydratingMetadata($entityClass, $identifierData);
 
         // Loading a row again while it is hydrated would never end; registerManaged() fills this reference from it.
         if ($hydrating !== null) {
@@ -164,7 +164,7 @@ final class EntityManager implements EntityManagerInterface
         } catch (\Throwable $throwable) {
             if ($outermost) {
                 foreach ($this->pendingPersists as $registered) {
-                    $this->unitOfWork->detach($registered);
+                    $this->getUnitOfWork()->detach($registered);
                 }
             }
 
@@ -184,18 +184,18 @@ final class EntityManager implements EntityManagerInterface
             throw new \LogicException(sprintf('Entity "%s" is read-only.', $metadata->className));
         }
 
-        if ($this->unitOfWork->contains($entity)) {
-            $this->unitOfWork->scheduleExplicitUpdate($entity);
+        if ($this->getUnitOfWork()->contains($entity)) {
+            $this->getUnitOfWork()->scheduleExplicitUpdate($entity);
             $this->cascade($entity, $metadata, 'persist');
             return;
         }
 
         $data = $this->hydrator->extract($entity, $metadata, $this);
         $id = $this->identifierFromData($metadata, $data);
-        $managed = $id === null ? null : $this->unitOfWork->tryGetById($metadata, $id);
+        $managed = $id === null ? null : $this->getUnitOfWork()->tryGetById($metadata, $id);
 
         // Two instances for one row would both be flushed, and the later update would silently overwrite the other.
-        if ($managed !== null && $managed !== $entity && $this->unitOfWork->contains($managed)) {
+        if ($managed !== null && $managed !== $entity && $this->getUnitOfWork()->contains($managed)) {
             throw new \LogicException(sprintf(
                 'Cannot persist "%s" with identifier %s: another instance with this identifier is already managed, possibly an unloaded reference that a loaded association points at; find() the entity and change it instead.',
                 $metadata->className,
@@ -213,11 +213,11 @@ final class EntityManager implements EntityManagerInterface
             $data = $this->hydrator->extract($entity, $metadata, $this);
             $original = $this->existingRowData($metadata, $row, $data);
             $this->trackPending($entity);
-            $this->unitOfWork->persistExisting($entity, $metadata, $original);
+            $this->getUnitOfWork()->persistExisting($entity, $metadata, $original);
 
             // persist() is the explicit request that DEFERRED_EXPLICIT change tracking waits for, if anything differs.
             if (array_any($data, static fn (mixed $value, string $column): bool => !array_key_exists($column, $original) || $original[$column] !== $value)) {
-                $this->unitOfWork->scheduleExplicitUpdate($entity);
+                $this->getUnitOfWork()->scheduleExplicitUpdate($entity);
             }
 
             $this->cascade($entity, $metadata, 'persist');
@@ -226,14 +226,14 @@ final class EntityManager implements EntityManagerInterface
 
         $this->dispatchLifecycleEvent(Events::PRE_PERSIST, $entity, $metadata);
         $this->trackPending($entity);
-        $this->unitOfWork->persistNew($entity, $metadata, $this->hydrator->extract($entity, $metadata, $this));
+        $this->getUnitOfWork()->persistNew($entity, $metadata, $this->hydrator->extract($entity, $metadata, $this));
         $this->cascade($entity, $metadata, 'persist');
     }
 
     private function trackPending(object $entity): void
     {
         // Only entities the unit of work did not know before are undone; a removed one keeps its state.
-        if ($this->pendingPersists !== null && $this->unitOfWork->entityState($entity, null) === null) {
+        if ($this->pendingPersists !== null && $this->getUnitOfWork()->entityState($entity, null) === null) {
             $this->pendingPersists[] = $entity;
         }
     }
@@ -298,7 +298,7 @@ final class EntityManager implements EntityManagerInterface
 
             if ($outermost) {
                 foreach ($this->pendingRemovals as $removal) {
-                    $this->unitOfWork->remove($removal);
+                    $this->getUnitOfWork()->remove($removal);
                 }
             }
         } finally {
@@ -338,7 +338,7 @@ final class EntityManager implements EntityManagerInterface
         }
 
         try {
-            foreach ($this->unitOfWork->managedEntities() as $entity) {
+            foreach ($this->getUnitOfWork()->managedEntities() as $entity) {
                 // An unloaded reference has no state to flush; a callback touching it would load it.
                 if (!self::isUnloaded($entity)) {
                     $this->dispatchLifecycleEvent(Events::PRE_FLUSH, $entity, $this->getClassMetadata($entity::class));
@@ -347,19 +347,19 @@ final class EntityManager implements EntityManagerInterface
 
             $this->events->dispatch(Events::ON_FLUSH, new OnFlushEventArgs($this));
             $this->scheduleOrphanRemovals();
-            $scheduledUpdates = $this->unitOfWork->scheduledUpdates($this->hydrator, $this);
+            $scheduledUpdates = $this->getUnitOfWork()->scheduledUpdates($this->hydrator, $this);
             $newEntityIds = [];
             /** @var list<array{ClassMetadata, array<string, mixed>, bool}> $cacheChanges entity data and whether to store it */
             $cacheChanges = [];
 
-            foreach ($this->unitOfWork->scheduledInsertions() as $entity) {
+            foreach ($this->getUnitOfWork()->scheduledInsertions() as $entity) {
                 $newEntityIds[spl_object_id($entity)] = true;
             }
 
-            foreach ($this->unitOfWork->scheduledInsertions() as $entity) {
+            foreach ($this->getUnitOfWork()->scheduledInsertions() as $entity) {
                 $metadata = $this->getClassMetadata($entity::class);
                 $data = $this->insertEntity($entity, $metadata);
-                $this->unitOfWork->markFlushed($entity, $metadata, $data);
+                $this->getUnitOfWork()->markFlushed($entity, $metadata, $data);
                 $cacheChanges[] = [$metadata, $data, true];
                 $this->bumpAssociationRegionsFor($metadata);
                 $this->dispatchLifecycleEvent(Events::POST_PERSIST, $entity, $metadata);
@@ -368,7 +368,7 @@ final class EntityManager implements EntityManagerInterface
             foreach ($scheduledUpdates as $update) {
                 $this->dispatchLifecycleEvent(Events::PRE_UPDATE, $update['entity'], $update['metadata'], $update['changes']);
                 $this->updateEntity($update['entity'], $update['metadata'], $update['changes'], $update['original']);
-                $this->unitOfWork->markFlushed(
+                $this->getUnitOfWork()->markFlushed(
                     $update['entity'],
                     $update['metadata'],
                     $this->hydrator->extract($update['entity'], $update['metadata'], $this),
@@ -378,14 +378,14 @@ final class EntityManager implements EntityManagerInterface
                 $this->dispatchLifecycleEvent(Events::POST_UPDATE, $update['entity'], $update['metadata'], $update['changes']);
             }
 
-            $scheduledDeletions = $this->unitOfWork->scheduledDeletions();
+            $scheduledDeletions = $this->getUnitOfWork()->scheduledDeletions();
             $deletions = [];
 
             foreach ($scheduledDeletions as $entity) {
                 $deletions[spl_object_id($entity)] = true;
             }
 
-            foreach ($this->unitOfWork->managedEntities() as $entity) {
+            foreach ($this->getUnitOfWork()->managedEntities() as $entity) {
                 if (isset($deletions[spl_object_id($entity)])) {
                     continue;
                 }
@@ -403,11 +403,11 @@ final class EntityManager implements EntityManagerInterface
                 $cacheChanges[] = [$metadata, $this->identifierWhere($entity, $metadata), false];
                 $this->deleteEntity($entity, $metadata);
                 $this->bumpAssociationRegionsFor($metadata);
-                $this->unitOfWork->markRemoved($entity);
+                $this->getUnitOfWork()->markRemoved($entity);
                 $this->dispatchLifecycleEvent(Events::POST_REMOVE, $entity, $metadata);
             }
 
-            foreach ($this->unitOfWork->managedEntities() as $entity) {
+            foreach ($this->getUnitOfWork()->managedEntities() as $entity) {
                 if (!self::isUnloaded($entity)) {
                     $this->dispatchLifecycleEvent(Events::POST_FLUSH, $entity, $this->getClassMetadata($entity::class));
                 }
@@ -454,23 +454,23 @@ final class EntityManager implements EntityManagerInterface
     /** @param class-string|null $entityClass */
     public function clear(?string $entityClass = null): void
     {
-        $this->unitOfWork->clear($entityClass);
+        $this->getUnitOfWork()->clear($entityClass);
         $this->events->dispatch(Events::ON_CLEAR, new OnClearEventArgs($this, $entityClass));
     }
 
     public function detach(object $entity): void
     {
-        $this->unitOfWork->detach($entity);
+        $this->getUnitOfWork()->detach($entity);
     }
 
     public function contains(object $entity): bool
     {
-        return $this->unitOfWork->contains($entity);
+        return $this->getUnitOfWork()->contains($entity);
     }
 
     public function getEntityState(object $entity, EntityState $default = EntityState::DETACHED): EntityState
     {
-        $state = $this->unitOfWork->entityState($entity, null);
+        $state = $this->getUnitOfWork()->entityState($entity, null);
 
         if ($state instanceof EntityState) {
             return $state;
@@ -518,7 +518,7 @@ final class EntityManager implements EntityManagerInterface
 
         $fresh = $this->hydrator->hydrate($metadata, $row, $this);
         $this->copyEntityState($fresh, $entity);
-        $this->unitOfWork->markFlushed($entity, $metadata, $this->hydrator->extract($entity, $metadata, $this));
+        $this->getUnitOfWork()->markFlushed($entity, $metadata, $this->hydrator->extract($entity, $metadata, $this));
         $this->dispatchLifecycleEvent(Events::POST_LOAD, $entity, $metadata);
     }
 
@@ -529,7 +529,7 @@ final class EntityManager implements EntityManagerInterface
 
         $metadata = $this->getClassMetadata($entityClass);
         $identifierData = $this->normalizeIdentifierData($metadata, $id);
-        $managed = $this->unitOfWork->tryGetById($metadata, $identifierData);
+        $managed = $this->getUnitOfWork()->tryGetById($metadata, $identifierData);
 
         // A managed row of another class is no reason to fail here: the reference fails when accessed, as it does
         // when nothing is managed, so the result does not depend on what was loaded before.
@@ -550,7 +550,7 @@ final class EntityManager implements EntityManagerInterface
     {
         $reflection = new \ReflectionClass($metadata->className);
         $entity = $reflection->newLazyGhost(function (object $reference) use ($metadata, $id, $identifierData): void {
-            if (!$this->unitOfWork->isUninitializedReference($reference)) {
+            if (!$this->getUnitOfWork()->isUninitializedReference($reference)) {
                 throw new \LogicException(sprintf(
                     'Cannot load the reference to "%s" %s: it is detached from its entity manager by clear(), detach() or close(). Load it again with find().',
                     $metadata->className,
@@ -573,7 +573,7 @@ final class EntityManager implements EntityManagerInterface
 
         $data = $this->hydrator->extract($entity, $metadata, $this);
 
-        return $this->unitOfWork->registerReference($entity, $metadata, $data);
+        return $this->getUnitOfWork()->registerReference($entity, $metadata, $data);
     }
 
     public function lock(object $entity, LockMode $lockMode, mixed $lockVersion = null): void
@@ -617,7 +617,7 @@ final class EntityManager implements EntityManagerInterface
     public function registerManaged(object $entity, ClassMetadata $metadata, array $row): object
     {
         $metadata = $this->getClassMetadata($entity::class);
-        $managed = $this->unitOfWork->registerManaged(
+        $managed = $this->getUnitOfWork()->registerManaged(
             $entity,
             $metadata,
             $this->hydrator->extract($entity, $metadata, $this),
@@ -625,12 +625,12 @@ final class EntityManager implements EntityManagerInterface
 
         if ($managed !== $entity) {
             // A loaded row must not overwrite unflushed changes; only refresh() may do that.
-            if (!$this->unitOfWork->isUninitializedReference($managed)) {
+            if (!$this->getUnitOfWork()->isUninitializedReference($managed)) {
                 return $managed;
             }
 
             $this->copyEntityState($entity, $managed);
-            $this->unitOfWork->markFlushed($managed, $metadata, $this->hydrator->extract($managed, $metadata, $this));
+            $this->getUnitOfWork()->markFlushed($managed, $metadata, $this->hydrator->extract($managed, $metadata, $this));
         }
 
         $managedMetadata = $this->getClassMetadata($managed::class);
@@ -1011,8 +1011,8 @@ final class EntityManager implements EntityManagerInterface
 
             $targetMetadata = $this->getClassMetadata($association->targetEntity);
             $currentIdentifiers = $this->collectionIdentifierKeys($value, $targetMetadata);
-            $hasSnapshot = $this->unitOfWork->hasCollectionSnapshot($entity, $association->propertyName);
-            $snapshot = $this->unitOfWork->collectionSnapshot($entity, $association->propertyName);
+            $hasSnapshot = $this->getUnitOfWork()->hasCollectionSnapshot($entity, $association->propertyName);
+            $snapshot = $this->getUnitOfWork()->collectionSnapshot($entity, $association->propertyName);
 
             if (
                 !$newEntity
@@ -1023,7 +1023,7 @@ final class EntityManager implements EntityManagerInterface
             }
 
             if (!$newEntity && !$hasSnapshot && $currentIdentifiers === []) {
-                $this->unitOfWork->setCollectionSnapshot($entity, $association->propertyName, []);
+                $this->getUnitOfWork()->setCollectionSnapshot($entity, $association->propertyName, []);
                 continue;
             }
 
@@ -1049,7 +1049,7 @@ final class EntityManager implements EntityManagerInterface
                 }
             }
 
-            $this->unitOfWork->setCollectionSnapshot($entity, $association->propertyName, $currentIdentifiers);
+            $this->getUnitOfWork()->setCollectionSnapshot($entity, $association->propertyName, $currentIdentifiers);
         }
     }
 
@@ -1229,8 +1229,8 @@ final class EntityManager implements EntityManagerInterface
 
     private function scheduleOrphanRemovals(): void
     {
-        foreach ($this->unitOfWork->managedEntities() as $entity) {
-            if (!$this->unitOfWork->contains($entity)) {
+        foreach ($this->getUnitOfWork()->managedEntities() as $entity) {
+            if (!$this->getUnitOfWork()->contains($entity)) {
                 continue;
             }
 
@@ -1247,7 +1247,7 @@ final class EntityManager implements EntityManagerInterface
                     continue;
                 }
 
-                $snapshot = $this->unitOfWork->collectionSnapshot($entity, $association->propertyName);
+                $snapshot = $this->getUnitOfWork()->collectionSnapshot($entity, $association->propertyName);
 
                 if ($snapshot === []) {
                     continue;
@@ -1266,7 +1266,7 @@ final class EntityManager implements EntityManagerInterface
                         continue;
                     }
 
-                    $orphan = $this->unitOfWork->tryGetById($this->getClassMetadata($association->targetEntity), $identifierKey);
+                    $orphan = $this->getUnitOfWork()->tryGetById($this->getClassMetadata($association->targetEntity), $identifierKey);
 
                     if (is_object($orphan)) {
                         $this->remove($orphan);
@@ -1445,12 +1445,12 @@ final class EntityManager implements EntityManagerInterface
 
     private function identifierKey(object $entity, ClassMetadata $metadata): string
     {
-        return $this->unitOfWork->identifierKey($this->identifierWhere($entity, $metadata));
+        return $this->getUnitOfWork()->identifierKey($this->identifierWhere($entity, $metadata));
     }
 
     private function identifierValueKey(mixed $identifier): string
     {
-        return $this->unitOfWork->identifierKey($identifier);
+        return $this->getUnitOfWork()->identifierKey($identifier);
     }
 
     /** @param array<string, mixed> $data */
@@ -1585,7 +1585,7 @@ final class EntityManager implements EntityManagerInterface
             }
         }
 
-        $this->unitOfWork->setCollectionSnapshot(
+        $this->getUnitOfWork()->setCollectionSnapshot(
             $owner,
             $association->propertyName,
             array_map(fn (object $entity): string => $this->identifierKey($entity, $this->getClassMetadata($entity::class)), $results),
@@ -1766,7 +1766,7 @@ final class EntityManager implements EntityManagerInterface
         }
 
         $results = $this->hydrateRows($targetMetadata, $this->connection()->fetchAllAssociative($sql, ...$parameters));
-        $this->unitOfWork->setCollectionSnapshot(
+        $this->getUnitOfWork()->setCollectionSnapshot(
             $owner,
             $association->propertyName,
             array_map(fn (object $entity): string => $this->identifierKey($entity, $this->getClassMetadata($entity::class)), $results),
@@ -1901,7 +1901,7 @@ final class EntityManager implements EntityManagerInterface
         );
 
         $results = $this->hydrateRows($targetMetadata, $this->connection()->fetchAllAssociative($sql, ...$parameters));
-        $this->unitOfWork->setCollectionSnapshot(
+        $this->getUnitOfWork()->setCollectionSnapshot(
             $owner,
             $association->propertyName,
             array_map(fn (object $entity): string => $this->identifierKey($entity, $targetMetadata), $results),
