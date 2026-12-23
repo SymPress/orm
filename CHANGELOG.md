@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.7 — 2026-12-23
+
+- Keep the entities of multisite sites apart. After `switch_to_blog()` the entity manager returned a loaded entity of the previous site for the same identifier, and `flush()` wrote its changes to the current site. The identity map, pending changes and the second-level cache are now separate per table prefix. `flush()` writes the current site only, `clear()` forgets the entities of every site, and loading a collection of another site throws a `LogicException`.
+
 ## 1.0.6 — 2026-12-23
 
 - Close the entity manager when `transactional()` rolls back, as a failed `flush()` already does. Entities flushed inside the callback counted as stored, so later changes to them were lost without an error. Code that catches the exception and goes on needs a new `EntityManager`.
