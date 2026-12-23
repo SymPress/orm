@@ -25,6 +25,7 @@ use SymPress\Orm\Tests\Fixtures\EmailLog;
 use SymPress\Orm\Tests\Fixtures\Garage;
 use SymPress\Orm\Tests\Fixtures\MailStatus;
 use SymPress\Orm\Tests\Fixtures\NumericRole;
+use SymPress\Orm\Tests\Fixtures\NumericUser;
 use SymPress\Orm\Tests\Fixtures\NarrowEmailLog;
 use SymPress\Orm\Tests\Fixtures\Playlist;
 use SymPress\Orm\Tests\Fixtures\SportsCar;
@@ -56,7 +57,7 @@ final class OrmDatabaseTest extends TestCase
 
     private function cleanup(): void
     {
-        foreach (['sympress_articles', 'sympress_authors', 'sympress_mailer_logs', 'sympress_numeric_roles', 'orm_review_state', 'orm_review_state_history', 'orm_string_defaults', 'sympress_vehicles', 'sympress_garages', 'sympress_garage_rentals', 'sympress_playlists', 'sympress_tracks', 'orm_core_names'] as $name) {
+        foreach (['sympress_numeric_user_roles', 'sympress_numeric_users', 'sympress_articles', 'sympress_authors', 'sympress_mailer_logs', 'sympress_numeric_roles', 'orm_review_state', 'orm_review_state_history', 'orm_string_defaults', 'sympress_vehicles', 'sympress_garages', 'sympress_garage_rentals', 'sympress_playlists', 'sympress_tracks', 'orm_core_names'] as $name) {
             $this->database->query($this->database->prepare('DROP TABLE IF EXISTS %i', $this->database->prefix . $name));
         }
     }
@@ -78,6 +79,35 @@ final class OrmDatabaseTest extends TestCase
             ['object_id' => '3f2a-1', 'user_id' => '9007199254740993', 'deleted' => '0', 'parent' => null],
             ['object_id' => 'c3d4-3', 'user_id' => '9007199254740993', 'deleted' => '1', 'parent' => 'a1b2-2'],
         ], $rows());
+    }
+
+    public function testIntegersMatchTextColumnsOnlyExactly(): void
+    {
+        $metadata = new MetadataFactory();
+        $entities = new EntityClassRegistry($metadata, classes: [EmailLog::class, NumericUser::class, NumericRole::class]);
+        self::assertTrue(new WordPressSqlExecutor($this->database)->execute(
+            new SchemaTool($metadata, $entities, new SchemaSqlGenerator(), $this->database)->getCreateSchemaSql(),
+        ));
+        $manager = new EntityManager($metadata, $entities, new EntityHydrator(), $this->database);
+        $manager->persist(new EmailLog('secret-token', new \DateTimeImmutable('2026-12-23 10:00:00'), 'queued'));
+        $manager->persist(new EmailLog('0', new \DateTimeImmutable('2026-12-23 11:00:00'), '7'));
+        $manager->persist(new NumericUser(9007199254740993, 'large'));
+        $manager->persist(new NumericUser(9007199254740992, 'neighbour'));
+        $manager->flush();
+        $manager->clear();
+        $logs = $manager->getRepository(EmailLog::class);
+        $ids = static fn (array $entities): array => array_column($entities, 'id');
+
+        self::assertSame([], $logs->findBy(['status' => 0]));
+        self::assertSame([], $logs->findBy(['status' => [0, false]]));
+        self::assertSame(['0'], $ids($logs->findBy(['id' => 0])));
+        self::assertSame(['0'], $ids($logs->findBy(['status' => 7])));
+        self::assertSame([], $manager->createQuery('SELECT l FROM EmailLog l WHERE l.status = :status', ['status' => 0])->getResult());
+        self::assertSame(0, $manager->createQuery('DELETE FROM EmailLog l WHERE l.status IN (:status)', ['status' => [0]])->execute());
+
+        $users = $manager->getRepository(NumericUser::class);
+        self::assertSame([9007199254740993], $ids($users->findBy(['id' => 9007199254740993])));
+        self::assertSame([9007199254740993], $ids($users->findBy(['id' => [9007199254740993, 5]])));
     }
 
     public function testDecodedStringDefaultsPermitAdditiveMigrationsAndDetectActualChanges(): void

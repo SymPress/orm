@@ -359,7 +359,7 @@ final readonly class DqlCompiler
 
         return $mask->restore(self::replaceParameters(
             $expression,
-            static function (string $token, string $name) use ($queryParameters, $entityManager, &$values): string {
+            static function (string $token, string $name, bool $comparedWithColumn) use ($queryParameters, $entityManager, &$values): string {
                 $value = $queryParameters[$name] ?? null;
 
                 if (!array_key_exists($name, $queryParameters)) {
@@ -374,13 +374,13 @@ final readonly class DqlCompiler
                     $placeholders = [];
 
                     foreach ($value as $item) {
-                        $placeholders[] = self::bindParameter($item, $entityManager, $values);
+                        $placeholders[] = self::bindParameter($item, $entityManager, $values, $comparedWithColumn);
                     }
 
                     return implode(', ', $placeholders);
                 }
 
-                return self::bindParameter($value, $entityManager, $values);
+                return self::bindParameter($value, $entityManager, $values, $comparedWithColumn);
             },
         ));
     }
@@ -392,15 +392,26 @@ final readonly class DqlCompiler
      * "%s". A parameter that touches a % or a masked literal is therefore set off by a space, so that no
      * placeholder the ORM emits can follow a % or sit between quotes.
      *
-     * @param \Closure(string $token, string $name): string $bind
+     * $bind is told when a parameter is compared for equality with a mapped column, the only code in backticks here.
+     *
+     * @param \Closure(string $token, string $name, bool $comparedWithColumn): string $bind
      */
     public static function replaceParameters(string $code, \Closure $bind): string
     {
+        $parameter = '([%\x01]?)(:([a-zA-Z_][a-zA-Z0-9_]*)|\?([0-9]+))(\x01?)';
+        $replace = static function (string $part, bool $comparedWithColumn) use ($bind, $parameter): string {
+            return preg_replace_callback(
+                "/{$parameter}/",
+                static fn (array $matches): string => $matches[1] . ($matches[1] === '' ? '' : ' ')
+                    . $bind($matches[2], $matches[3] !== '' ? $matches[3] : $matches[4], $comparedWithColumn)
+                    . ($matches[5] === '' ? '' : ' ') . $matches[5],
+                $part,
+            ) ?? '';
+        };
+
         return preg_replace_callback(
-            '/([%\x01]?)(:([a-zA-Z_][a-zA-Z0-9_]*)|\?([0-9]+))(\x01?)/',
-            static fn (array $matches): string => $matches[1] . ($matches[1] === '' ? '' : ' ')
-                . $bind($matches[2], $matches[3] !== '' ? $matches[3] : $matches[4])
-                . ($matches[5] === '' ? '' : ' ') . $matches[5],
+            "/(?<column>(?<=`)\s*(?:(?:=|<>|!=|<=>)\s*\(?|(?<list>(?:NOT\s+)?IN\s*\())\s*)?{$parameter}(?(<list>)(?:\s*,\s*{$parameter})*)/i",
+            static fn (array $matches): string => $replace($matches[0], $matches['column'] !== ''),
             $code,
         ) ?? '';
     }
@@ -454,8 +465,11 @@ final readonly class DqlCompiler
         return self::normalizeParameter($identifier, $entityManager);
     }
 
-    /** @param list<mixed> $values */
-    public static function bindParameter(mixed $value, EntityManager $entityManager, array &$values): string
+    /**
+     * @param list<mixed> $values
+     * @param bool $comparedWithColumn whether the value is compared for equality with a column
+     */
+    public static function bindParameter(mixed $value, EntityManager $entityManager, array &$values, bool $comparedWithColumn = false): string
     {
         // wpdb cannot bind NULL, so it is inlined; "= NULL" then matches no row, as in SQL and Doctrine.
         if ($value === null) {
@@ -465,6 +479,12 @@ final readonly class DqlCompiler
         // wpdb binds nested arrays and other non-scalars as '' (or unwraps a lone one), changing the filter.
         if (!is_scalar($value)) {
             throw new \InvalidArgumentException(sprintf('Unsupported query parameter of type "%s"; list items must be scalar.', get_debug_type($value)));
+        }
+
+        // MySQL compares a text column with a number numerically, so 0 would match every text without leading digits.
+        // A quoted number is exact for numeric columns too.
+        if ($comparedWithColumn && (is_int($value) || is_bool($value))) {
+            $value = (string) (int) $value;
         }
 
         $values[] = $value;

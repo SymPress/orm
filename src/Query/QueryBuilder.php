@@ -526,7 +526,7 @@ final class QueryBuilder
 
         return $mask->restore(DqlCompiler::replaceParameters(
             $expression,
-            function (string $token, string $name) use (&$parameters): string {
+            function (string $token, string $name, bool $comparedWithColumn) use (&$parameters): string {
                 $value = $this->parameters[$name] ?? null;
 
                 if (!array_key_exists($name, $this->parameters)) {
@@ -541,13 +541,13 @@ final class QueryBuilder
                     $placeholders = [];
 
                     foreach ($value as $item) {
-                        $placeholders[] = DqlCompiler::bindParameter($item, $this->entityManager, $parameters);
+                        $placeholders[] = DqlCompiler::bindParameter($item, $this->entityManager, $parameters, $comparedWithColumn);
                     }
 
                     return implode(', ', $placeholders);
                 }
 
-                return DqlCompiler::bindParameter($value, $this->entityManager, $parameters);
+                return DqlCompiler::bindParameter($value, $this->entityManager, $parameters, $comparedWithColumn);
             },
         ));
     }

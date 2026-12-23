@@ -106,6 +106,7 @@ Supported DQL is a focused subset:
 - named and positional parameters
 - array parameters for `IN (...)`
 - object parameters: entities bind their identifier, `BackedEnum` its value, `DateTimeInterface` `Y-m-d H:i:s` (format date-only comparisons yourself); other objects throw `InvalidArgumentException`
+- integers and booleans that are compared with a mapped field through `=`, `<>`, `!=`, `<=>`, `IN` or `NOT IN` (`e.token = :token`) bind as strings, so `0` never matches arbitrary text in a string column; in any other position, such as `:token = e.token`, `<`, `>` or a function argument, they stay numbers
 - `null` parameters bind SQL `NULL`, so `= :value` with `null` matches no row; use `IS NULL`
 - custom DQL functions through `EntityManager::registerDqlFunction()`
 - output walkers through `EntityManager::addOutputWalker()`

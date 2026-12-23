@@ -447,6 +447,35 @@ final class QueryBuilderTest extends TestCase
         self::assertSame("DELETE `u` FROM {$table}{$where}", $manager->createQuery('DELETE FROM NumericUser u WHERE u.id %:n = 0', ['n' => $value])->getSQL());
     }
 
+    /** @return iterable<string, array{string, mixed, string}> */
+    public static function columnComparisons(): iterable
+    {
+        yield 'equal' => ['l.status = :v', 0, "`l`.`status` = '0'"];
+        yield 'not equal' => ['l.status <> :v', 7, "`l`.`status` <> '7'"];
+        yield 'not equal, other spelling' => ['l.status!=:v', 7, "`l`.`status`!='7'"];
+        yield 'null-safe equal' => ['l.status <=> :v', 7, "`l`.`status` <=> '7'"];
+        yield 'false' => ['l.status = :v', false, "`l`.`status` = '0'"];
+        yield 'true' => ['l.status = :v', true, "`l`.`status` = '1'"];
+        yield 'list' => ['l.status in (:v)', [0, '3', true], "`l`.`status` in ('0', '3', '1')"];
+        yield 'negated list with two parameters' => ['l.status NOT IN ( :v, :v )', 0, "`l`.`status` NOT IN ( '0', '0' )"];
+        yield 'next to a literal' => ["l.status = :v'b'", 0, "`l`.`status` = '0' 'b'"];
+        yield 'function result stays numeric' => ['LENGTH(l.status) = :v', 5, 'LENGTH(`l`.`status`) = 5'];
+        yield 'function argument after a comparison stays numeric' => ['IF(l.status = :v, :v, 1) = 1', 5, "IF(`l`.`status` = '5', 5, 1) = 1"];
+        yield 'order comparison stays numeric' => ['l.status > :v', 5, '`l`.`status` > 5'];
+    }
+
+    #[DataProvider('columnComparisons')]
+    public function testIntegersComparedWithAColumnAreBoundAsStrings(string $predicate, mixed $value, string $prepared): void
+    {
+        $manager = $this->emailLogManager();
+
+        self::assertStringEndsWith(
+            ' WHERE ' . $prepared,
+            $manager->createQueryBuilder()->select('l')->from(EmailLog::class, 'l')->where($predicate)->setParameter('v', $value)->getQuery()->getSQL(),
+        );
+        self::assertStringEndsWith(' WHERE ' . $prepared, $manager->createQuery('DELETE FROM EmailLog l WHERE ' . $predicate, ['v' => $value])->getSQL());
+    }
+
     public function testParameterBetweenStringLiteralsStaysQuoted(): void
     {
         $manager = $this->emailLogManager();
