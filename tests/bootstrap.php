@@ -44,6 +44,7 @@ if (!class_exists('wpdb')) {
     {
         public string $prefix = 'wp_';
         public int|string $insert_id = 0;
+        public string $last_error = '';
 
         /** @var list<array{table: string, data: array<string, mixed>}> */
         public array $inserted = [];

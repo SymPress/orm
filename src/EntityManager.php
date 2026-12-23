@@ -1433,7 +1433,9 @@ final class EntityManager implements EntityManagerInterface
             $suffix,
         );
 
-        $this->connection()->executeStatement($sql, ...$parameters);
+        if ($this->connection()->executeStatement($sql, ...$parameters) === false) {
+            throw PessimisticLockException::lockFailed($entity);
+        }
     }
 
     private function identifierKey(object $entity, ClassMetadata $metadata): string

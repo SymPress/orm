@@ -14,6 +14,8 @@ use SymPress\Orm\Bridge\Migration\SchemaMigrationFactory;
 use SymPress\Orm\Dbal\WpdbConnection;
 use SymPress\Orm\EntityHydrator;
 use SymPress\Orm\EntityManager;
+use SymPress\Orm\Exception\PessimisticLockException;
+use SymPress\Orm\LockMode;
 use SymPress\Orm\Metadata\EntityClassRegistry;
 use SymPress\Orm\Metadata\MetadataFactory;
 use SymPress\Orm\Schema\SchemaSqlGenerator;
@@ -79,6 +81,49 @@ final class OrmDatabaseTest extends TestCase
             ['object_id' => '3f2a-1', 'user_id' => '9007199254740993', 'deleted' => '0', 'parent' => null],
             ['object_id' => 'c3d4-3', 'user_id' => '9007199254740993', 'deleted' => '1', 'parent' => 'a1b2-2'],
         ], $rows());
+    }
+
+    public function testFailedReadsAndLocksThrow(): void
+    {
+        $metadata = new MetadataFactory();
+        $entities = new EntityClassRegistry($metadata, classes: [EmailLog::class]);
+        $manager = new EntityManager($metadata, $entities, new EntityHydrator(), $this->database);
+        $this->database->suppress_errors();
+
+        try {
+            $manager->getRepository(EmailLog::class)->findBy([]);
+            self::fail('A read from a missing table must not return an empty result.');
+        } catch (\RuntimeException $exception) {
+            self::assertStringContainsString('sympress_mailer_logs', $exception->getMessage());
+        }
+
+        self::assertTrue(new WordPressSqlExecutor($this->database)->execute(
+            new SchemaTool($metadata, $entities, new SchemaSqlGenerator(), $this->database)->getCreateSchemaSql(),
+        ));
+        $log = new EmailLog('locked', new \DateTimeImmutable('2026-12-23 10:00:00'), 'queued');
+        $manager->persist($log);
+        $manager->flush();
+        self::assertSame([], $manager->getRepository(EmailLog::class)->findBy(['status' => 'missing']));
+
+        $other = new \wpdb(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST);
+        $other->query('START TRANSACTION');
+        $other->query("SELECT 1 FROM wp_sympress_mailer_logs WHERE id = 'locked' FOR UPDATE");
+        $this->database->query('SET SESSION innodb_lock_wait_timeout = 1');
+        $entered = false;
+
+        try {
+            $manager->transactional(static function (EntityManager $manager) use ($log, &$entered): void {
+                $manager->lock($log, LockMode::PESSIMISTIC_WRITE);
+                $entered = true;
+            });
+            self::fail('A lock another connection holds must not be reported as acquired.');
+        } catch (PessimisticLockException) {
+            self::assertFalse($entered);
+        } finally {
+            $other->query('ROLLBACK');
+            $this->database->query('SET SESSION innodb_lock_wait_timeout = DEFAULT');
+            $this->database->suppress_errors(false);
+        }
     }
 
     public function testIntegersMatchTextColumnsOnlyExactly(): void

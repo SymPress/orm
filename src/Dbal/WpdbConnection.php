@@ -72,13 +72,17 @@ final class WpdbConnection implements ConnectionInterface
     public function fetchOne(string $sql, mixed ...$parameters): mixed
     {
         // @phpstan-ignore sympress.preparedSql (Trusted DBAL SQL contract: query builders validate identifiers and bind values through this adapter.)
-        return $this->database()->get_var($this->prepare($sql, ...$parameters));
+        $value = $this->database()->get_var($this->prepare($sql, ...$parameters));
+        $this->assertReadSucceeded();
+
+        return $value;
     }
 
     public function fetchAllAssociative(string $sql, mixed ...$parameters): array
     {
         /** @var list<array<string, mixed>> $rows */
         $rows = $this->database()->get_results($this->prepare($sql, ...$parameters), ARRAY_A); // @phpstan-ignore sympress.preparedSql (Trusted DBAL SQL contract, validating identifiers and binding values before execution.)
+        $this->assertReadSucceeded();
 
         return $rows;
     }
@@ -162,6 +166,16 @@ final class WpdbConnection implements ConnectionInterface
     public function isTransactionActive(): bool
     {
         return $this->transactionNesting > 0;
+    }
+
+    /** wpdb returns a failed read as an empty result, which a later flush could write back as removed relations. */
+    private function assertReadSucceeded(): void
+    {
+        $error = $this->database()->last_error;
+
+        if ($error !== '') {
+            throw new \RuntimeException(sprintf('Database query failed: %s', $error));
+        }
     }
 
     /**

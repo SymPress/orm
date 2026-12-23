@@ -332,6 +332,10 @@ arrays. Empty arrays compile to `IN (NULL)` and match no rows. The query-builder
 contains pattern; literal percent and underscore characters cannot broaden it.
 Table lookups escape SQL LIKE wildcards through `wpdb::esc_like()`.
 
+A failed read throws a `RuntimeException` with the database error instead of
+returning an empty result, and `lock()` throws a `PessimisticLockException` when
+the database does not grant a pessimistic lock.
+
 Nested transactions use savepoints. Inner rollback preserves the outer
 transaction; committing the outer transaction cannot accidentally commit rolled
 back inner work. Failed transaction control statements raise an error.
