@@ -409,12 +409,30 @@ final readonly class EntityHydrator
      */
     public function lazyCollection(object $owner, AssociationMetadata $association, EntityManager $entityManager): PersistentCollection
     {
+        $prefix = $entityManager->tablePrefix();
+        $assertSameSite = static function () use ($entityManager, $prefix, $association): void {
+            if ($entityManager->tablePrefix() !== $prefix) {
+                throw new \LogicException(sprintf(
+                    'Cannot load the association "%s": its entity belongs to another site. Switch back to that site first.',
+                    $association->propertyName,
+                ));
+            }
+        };
+
         return new PersistentCollection(
             $owner,
             $association->propertyName,
-            static fn (): array => $entityManager->loadAssociationCollection($owner, $association),
+            static function () use ($entityManager, $owner, $association, $assertSameSite): array {
+                $assertSameSite();
+
+                return $entityManager->loadAssociationCollection($owner, $association);
+            },
             strtoupper($association->fetch) === 'EXTRA_LAZY'
-                ? static fn (): int => $entityManager->countAssociationCollection($owner, $association)
+                ? static function () use ($entityManager, $owner, $association, $assertSameSite): int {
+                    $assertSameSite();
+
+                    return $entityManager->countAssociationCollection($owner, $association);
+                }
                 : null,
         );
     }
