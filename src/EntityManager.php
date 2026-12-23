@@ -37,7 +37,8 @@ final class EntityManager implements EntityManagerInterface
     /** @var array<class-string, Repository> */
     private array $repositories = [];
 
-    private UnitOfWork $unitOfWork;
+    /** @var array<string, UnitOfWork> by table prefix, because every multisite site has rows with the same identifiers */
+    private array $unitsOfWork = [];
 
     private ConnectionProvider $connections;
 
@@ -69,14 +70,13 @@ final class EntityManager implements EntityManagerInterface
         private readonly EntityClassRegistry $entities,
         private readonly EntityHydrator $hydrator,
         ConnectionInterface|\wpdb|null $database = null,
-        ?UnitOfWork $unitOfWork = null,
+        private ?UnitOfWork $unitOfWork = null,
         ?EventManager $events = null,
         ?CacheInterface $secondLevelCache = null,
         ?ConnectionProvider $connectionProvider = null,
         ?DqlExtensionRegistry $dqlExtensions = null,
     ) {
 
-        $this->unitOfWork = $unitOfWork ?? new UnitOfWork();
         $this->connections = $connectionProvider ?? ConnectionProvider::fromDatabase($database);
         $this->events = $events ?? new EventManager();
         $this->secondLevelCache = $secondLevelCache;
@@ -454,7 +454,10 @@ final class EntityManager implements EntityManagerInterface
     /** @param class-string|null $entityClass */
     public function clear(?string $entityClass = null): void
     {
-        $this->getUnitOfWork()->clear($entityClass);
+        foreach ($this->unitsOfWork as $unitOfWork) {
+            $unitOfWork->clear($entityClass);
+        }
+
         $this->events->dispatch(Events::ON_CLEAR, new OnClearEventArgs($this, $entityClass));
     }
 
@@ -670,7 +673,15 @@ final class EntityManager implements EntityManagerInterface
 
     public function getUnitOfWork(): UnitOfWork
     {
-        return $this->unitOfWork;
+        $prefix = $this->tablePrefix();
+
+        if (!isset($this->unitsOfWork[$prefix])) {
+            // An injected unit serves the first site used; the prefix is unknown until $wpdb exists.
+            $this->unitsOfWork[$prefix] = $this->unitOfWork ?? new UnitOfWork();
+            $this->unitOfWork = null;
+        }
+
+        return $this->unitsOfWork[$prefix];
     }
 
     public function getEventManager(): EventManager
@@ -1491,7 +1502,7 @@ final class EntityManager implements EntityManagerInterface
             'orm.entity.%s.v%d.%s',
             str_replace('\\', '.', $metadata->className),
             $this->cacheRegionVersion($this->entityCacheRegion($metadata)),
-            hash('sha256', serialize($identifier)),
+            hash('sha256', serialize([$this->tablePrefix(), $identifier])),
         );
     }
 
@@ -1612,7 +1623,7 @@ final class EntityManager implements EntityManagerInterface
             'orm.association.%s.v%d.%s',
             str_replace('\\', '.', $region),
             $this->cacheRegionVersion($region),
-            hash('sha256', serialize([$ownerMetadata->className, $association->propertyName, $identifier])),
+            hash('sha256', serialize([$this->tablePrefix(), $ownerMetadata->className, $association->propertyName, $identifier])),
         );
     }
 

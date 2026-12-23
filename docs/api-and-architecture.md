@@ -332,6 +332,12 @@ arrays. Empty arrays compile to `IN (NULL)` and match no rows. The query-builder
 contains pattern; literal percent and underscore characters cannot broaden it.
 Table lookups escape SQL LIKE wildcards through `wpdb::esc_like()`.
 
+On multisite the manager keeps one unit of work per table prefix. After
+`switch_to_blog()` it neither returns nor flushes entities of the previous site,
+so call `flush()` before you switch or after you switch back. `clear()` forgets
+the entities of every site. Loading a reference or a collection of an entity
+that belongs to another site throws a `LogicException`.
+
 A failed read throws a `RuntimeException` with the database error instead of
 returning an empty result, and `lock()` throws a `PessimisticLockException` when
 the database does not grant a pessimistic lock.
