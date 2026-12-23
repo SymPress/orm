@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.4 — 2026-12-23
+
+- Bind integers and booleans that are compared with a mapped field through `=`, `<>`, `!=`, `<=>`, `IN` or `NOT IN` as strings, in repository criteria, the query builder and DQL. MySQL compared text columns with a number numerically, so `findOneBy(['token' => 0])` matched every token without leading digits.
+
 ## 1.0.3 — 2026-12-23
 
 - Keep string values in columns whose name matches a WordPress core column, such as `user_id`, `object_id`, `parent` or `deleted`. `wpdb` cast them to integers, so a UUID was stored as `0` or its leading digits, and an update or delete with such an identifier could hit other rows. Rows written by earlier versions are not repaired: check string columns with these names.
