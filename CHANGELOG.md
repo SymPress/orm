@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.5 — 2026-12-23
+
+- Throw a `RuntimeException` when a database read fails. `wpdb` reported a failed read as an empty result, so a collection loaded as empty could be written back and lose its relations.
+- Throw a `PessimisticLockException` when `lock()` cannot acquire a pessimistic lock, for example after a lock wait timeout. Previously the code after `lock()` ran without the lock.
+
 ## 1.0.4 — 2026-12-23
 
 - Bind integers and booleans that are compared with a mapped field through `=`, `<>`, `!=`, `<=>`, `IN` or `NOT IN` as strings, in repository criteria, the query builder and DQL. MySQL compared text columns with a number numerically, so `findOneBy(['token' => 0])` matched every token without leading digits.
