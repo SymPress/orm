@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.3 — 2026-12-23
+
+- Keep string values in columns whose name matches a WordPress core column, such as `user_id`, `object_id`, `parent` or `deleted`. `wpdb` cast them to integers, so a UUID was stored as `0` or its leading digits, and an update or delete with such an identifier could hit other rows. Rows written by earlier versions are not repaired: check string columns with these names.
+
 ## 1.0.2 — 2026-12-18
 
 - Update affected Symfony components in the lock file to 8.1.15.
